@@ -927,16 +927,45 @@ async function insurancePage(){
  $('addIns').onclick=()=>openModal('تعریف شرکت بیمه',`<div class="formgrid">${field('name','نام شرکت','text',{required:true})}${field('franchise_percent','درصد فرانشیز (%)','number',{required:true,min:0,max:100,step:0.01,value:0})}${field('notes','یادداشت','textarea',{wide:true})}</div>`,async fd=>{const percent=Number(fd.get('franchise_percent'));if(!Number.isFinite(percent)||percent<0||percent>100)throw new Error('درصد فرانشیز باید بین صفر تا صد باشد.');const r=await sb.from('insurance_companies').insert({name:fd.get('name').trim(),franchise_percent:percent,notes:fval(fd,'notes')});if(r.error)throw r.error});
 }
 async function expensesPage(){
- const ds=await query('clinic_expenses','*',{order:'expense_date'});cache.expenses=ds;
- $('pageContent').innerHTML=head('هزینه‌های کلینیک','ثبت و پیگیری هزینه‌های جاری.',`<button class="btn" id="addExpense">＋ ثبت هزینه</button>`)+panel('فهرست هزینه‌ها',table(['عنوان','دسته‌بندی','مبلغ','تاریخ','توضیحات'],ds.map(x=>`<tr><td>${esc(x.title)}</td><td>${esc(x.category||'—')}</td><td>${money(x.amount)}</td><td>${dateFa(x.expense_date)}</td><td>${esc(x.description||'—')}</td></tr>`).join('')));
+ const [ds,tx]=await Promise.all([
+  query('clinic_expenses','*',{order:'expense_date'}),
+  query('cash_transactions','*',{order:'transaction_date'})
+ ]);
+ cache.expenses=ds;cache.cashTransactions=tx;
+ const cashRows=tx.map(x=>'<tr><td><span class="pill">'+(x.transaction_type==='receipt'?'دریافت':'پرداخت')+'</span></td><td>'+esc(x.title)+'</td><td>'+esc(x.party_name||'—')+'</td><td>'+esc(x.category||'—')+'</td><td>'+money(x.amount)+'</td><td>'+dateFa(x.transaction_date)+'</td><td>'+esc(x.description||'—')+'</td><td><button class="btn secondary small" data-cash-edit="'+x.id+'">ویرایش</button> <button class="btn danger small" data-cash-delete="'+x.id+'">حذف</button></td></tr>').join('');
+ $('pageContent').innerHTML=head('هزینه‌ها و پرداخت‌ها','ثبت هزینه‌های جاری و مدیریت پرداخت‌ها و دریافت‌های عمومی.',`<button class="btn" id="addExpense">＋ ثبت هزینه</button>`)+
+ panel('هزینه‌های جاری',table(['عنوان','دسته‌بندی','مبلغ','تاریخ','توضیحات'],ds.map(x=>'<tr><td>'+esc(x.title)+'</td><td>'+esc(x.category||'—')+'</td><td>'+money(x.amount)+'</td><td>'+dateFa(x.expense_date)+'</td><td>'+esc(x.description||'—')+'</td></tr>').join('')))+
+ panel('پرداخت‌ها و دریافت‌ها',`<div class="actions" style="justify-content:flex-start;margin-bottom:12px"><button class="btn" id="addCashReceipt">＋ ثبت دریافت</button><button class="btn secondary" id="addCashPayment">＋ ثبت پرداخت</button></div>`+
+ table(['نوع','عنوان','طرف حساب','دسته‌بندی','مبلغ','تاریخ','توضیحات','عملیات'],cashRows)+
+ '<div class="notice" style="margin-top:12px">توجه: ثبت تسویه و پرداخت به پزشکان فقط از مسیر «مالی ← سهم پزشکان ← ثبت تسویه پزشک» انجام می‌شود. در این بخش امکان ثبت پرداخت به پزشک وجود ندارد.</div>');
  $('addExpense').onclick=()=>{
   const defaults=['اجاره','حقوق و دستمزد','مواد و تجهیزات','آب، برق و گاز','تعمیر و نگهداری','تبلیغات','مالیات و عوارض','سایر'];
   const cats=[...new Set([...defaults,...ds.map(x=>x.category).filter(Boolean)])];
-  openModal('ثبت هزینه',`<div class="formgrid">${field('title','عنوان هزینه','text',{required:true})}<div class="field"><label>دسته‌بندی هزینه</label><div style="display:flex;gap:8px;align-items:center"><select name="category" id="expenseCategory" style="flex:1"><option value="">انتخاب دسته‌بندی</option>${cats.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select><button type="button" class="btn secondary" id="addExpenseCategory" title="افزودن دسته‌بندی">＋</button></div><div id="newExpenseCategoryWrap" style="display:none;margin-top:8px;gap:8px"><input id="newExpenseCategory" type="text" placeholder="نام دسته‌بندی جدید" style="flex:1"><button type="button" class="btn small" id="saveExpenseCategory">افزودن</button></div></div>${field('amount','مبلغ (تومان)','number',{required:true,min:1,step:1})}${field('expense_date','تاریخ','jalali',{value:todayJalali()})}${field('description','توضیحات','textarea',{wide:true})}</div>`,async fd=>{const r=await sb.from('clinic_expenses').insert({title:fd.get('title').trim(),category:fval(fd,'category'),amount:Number(fd.get('amount')),expense_date:jalaliToGregorian(fd.get('expense_date')),description:fval(fd,'description'),created_by:currentUser.id});if(r.error)throw r.error});
-  $('newExpenseCategory').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('saveExpenseCategory').click()}});$('addExpenseCategory').onclick=()=>{const w=$('newExpenseCategoryWrap');w.style.display=w.style.display==='none'?'flex':'none';if(w.style.display==='flex')$('newExpenseCategory').focus()};
+  openModal('ثبت هزینه',`<div class="formgrid">${field('title','عنوان هزینه','text',{required:true})}<div class="field"><label>دسته‌بندی هزینه</label><div style="display:flex;gap:8px;align-items:center"><select name="category" id="expenseCategory" style="flex:1"><option value="">انتخاب دسته‌بندی</option>${cats.map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join('')}</select><button type="button" class="btn secondary" id="addExpenseCategory" title="افزودن دسته‌بندی">＋</button></div><div id="newExpenseCategoryWrap" style="display:none;margin-top:8px;gap:8px"><input id="newExpenseCategory" type="text" placeholder="نام دسته‌بندی جدید" style="flex:1"><button type="button" class="btn small" id="saveExpenseCategory">افزودن</button></div></div>${field('amount','مبلغ (تومان)','number',{required:true,min:1,step:1})}${field('expense_date','تاریخ','jalali',{value:todayJalali()})}${field('description','توضیحات','textarea',{wide:true})}</div>`,async fd=>{const r=await sb.from('clinic_expenses').insert({title:fd.get('title').trim(),category:fval(fd,'category'),amount:Number(normalizeNumericText(fd.get('amount'))),expense_date:jalaliToGregorian(fd.get('expense_date')),description:fval(fd,'description'),created_by:currentUser.id});if(r.error)throw r.error});
+  $('newExpenseCategory').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('saveExpenseCategory').click()}});
+  $('addExpenseCategory').onclick=()=>{const w=$('newExpenseCategoryWrap');w.style.display=w.style.display==='none'?'flex':'none';if(w.style.display==='flex')$('newExpenseCategory').focus()};
   $('saveExpenseCategory').onclick=()=>{const input=$('newExpenseCategory'),name=input.value.trim();if(!name)return;const sel=$('expenseCategory');let opt=[...sel.options].find(o=>o.value===name);if(!opt){opt=document.createElement('option');opt.value=name;opt.textContent=name;sel.appendChild(opt)}sel.value=name;input.value='';$('newExpenseCategoryWrap').style.display='none'};
  };
+ const cashModal=(type,row=null)=>{
+  const isReceipt=type==='receipt',label=isReceipt?'دریافت':'پرداخت';
+  const body='<div class="formgrid">'+field('title','عنوان '+label,'text',{required:true,value:row?.title||''})+
+   field('party_name',isReceipt?'دریافت از':'پرداخت به','text',{value:row?.party_name||''})+
+   field('category','دسته‌بندی','text',{value:row?.category||''})+
+   field('amount','مبلغ (تومان)','number',{required:true,min:1,step:1,value:row?.amount||''})+
+   field('transaction_date','تاریخ','jalali',{value:row?.transaction_date?dateFa(row.transaction_date).replace(/-/g,'/'):todayJalali()})+
+   field('description','توضیحات','textarea',{wide:true,value:row?.description||''})+'</div>';
+  openModal((row?'ویرایش ':'ثبت ')+label,body,async fd=>{
+   const payload={transaction_type:type,title:fd.get('title').trim(),party_name:fval(fd,'party_name'),category:fval(fd,'category'),amount:Number(normalizeNumericText(fd.get('amount'))),transaction_date:jalaliToGregorian(fd.get('transaction_date')),description:fval(fd,'description')};
+   const q=row?sb.from('cash_transactions').update(payload).eq('id',row.id):sb.from('cash_transactions').insert({...payload,created_by:currentUser.id});
+   const r=await q;if(r.error)throw r.error;
+  },row?'ذخیره تغییرات':'ثبت '+label);
+ };
+ $('addCashReceipt').onclick=()=>cashModal('receipt');
+ $('addCashPayment').onclick=()=>cashModal('payment');
+ document.querySelectorAll('[data-cash-edit]').forEach(b=>b.onclick=()=>{const row=tx.find(x=>x.id===b.dataset.cashEdit);if(row)cashModal(row.transaction_type,row)});
+ document.querySelectorAll('[data-cash-delete]').forEach(b=>b.onclick=async()=>{const row=tx.find(x=>x.id===b.dataset.cashDelete);if(!row||!confirm('این رکورد حذف شود؟'))return;b.disabled=true;const r=await sb.from('cash_transactions').delete().eq('id',row.id);if(r.error){alert(friendlyError(r.error));b.disabled=false;return}await go('expenses')});
 }
+
 async function ledgerPage(){
  const isManager=profile.role==='manager';
  const rows=isManager?await query('doctor_ledger','*',{order:'created_at'}):((await sb.rpc('get_my_doctor_ledger')).data||[]);
@@ -981,7 +1010,7 @@ async function doctorPayoutModal(doctors,treatments,ledgerRows){
  form.doctor_id.onchange=draw;draw();
 }
 
-const ATADENT_BACKUP_TABLES=['profiles','doctors','insurance_companies','services','patients','patient_doctors','patient_radiology','invoices','treatments','payments','invoice_installments','appointments','insurance_service_rates','clinic_expenses','audit_logs'];
+const ATADENT_BACKUP_TABLES=['profiles','doctors','insurance_companies','services','patients','patient_doctors','patient_radiology','invoices','treatments','payments','invoice_installments','appointments','insurance_service_rates','clinic_expenses','cash_transactions','audit_logs'];
 async function readAllRows(tableName){
  const all=[];let start=0,chunk=1000;
  while(true){const {data,error}=await sb.from(tableName).select('*').order(tableName==='patient_invoice_balances'?'invoice_id':'id').range(start,start+chunk-1);if(error)throw error;const rows=data||[];all.push(...rows);if(rows.length<chunk)break;start+=chunk;}
@@ -998,7 +1027,7 @@ async function backupPage(){
  panel('پشتیبان‌گیری کامل','<p>از همه جدول‌های اصلی کلینیک، از جمله ارتباط بیمار و پزشک و اطلاعات رادیولوژی، یک فایل JSON تهیه می‌شود. این فایل برای بازیابی اطلاعات در آتادنت است.</p><button class="btn" id="createBackup">↓ دریافت نسخه پشتیبان</button><p class="muted" style="font-size:11px">پیشنهاد: فایل پشتیبان را در گوشی و یک محل امن دیگر نگهداری کنید.</p>')+
  panel('بازیابی اطلاعات','<p>فایل پشتیبان قبلی آتادنت را انتخاب کنید تا اطلاعات آن با اطلاعات فعلی ادغام شود.</p><input id="backupFile" type="file" accept=".json,application/json" class="hidden"><button class="btn secondary" id="chooseBackup">↑ انتخاب فایل پشتیبان</button><p class="muted" style="font-size:11px">رکوردهای هم‌شناسه به‌روزرسانی می‌شوند؛ اطلاعات فعلیِ خارج از فایل حذف نمی‌شوند.</p>')+
  '</div>'+
- panel('خروجی اکسل','<div class="field"><label for="excelTable">انتخاب جدول برای خروجی</label><select id="excelTable" class="input"><option value="__all__">همه جداول</option><option value="profiles">کاربران (profiles)</option><option value="doctors">پزشکان (doctors)</option><option value="insurance_companies">شرکت‌های بیمه (insurance_companies)</option><option value="services">خدمات (services)</option><option value="patients">بیماران (patients)</option><option value="invoices">فاکتورها (invoices)</option><option value="treatments">درمان‌ها (treatments)</option><option value="payments">دریافت‌ها و پرداخت‌ها (payments)</option><option value="invoice_installments">اقساط (invoice_installments)</option><option value="appointments">نوبت‌ها (appointments)</option><option value="insurance_service_rates">تعرفه‌های بیمه (insurance_service_rates)</option><option value="clinic_expenses">هزینه‌های کلینیک (clinic_expenses)</option><option value="audit_logs">سوابق فعالیت (audit_logs)</option><option value="__reports__">گزارش‌های مدیریتی (۱۴ برگه)</option></select></div><div class="formgrid"><div class="field"><label for="reportFrom">از تاریخ (اختیاری؛ فقط گزارش‌ها)</label><input id="reportFrom" type="date"></div><div class="field"><label for="reportTo">تا تاریخ (اختیاری؛ فقط گزارش‌ها)</label><input id="reportTo" type="date"></div></div><button class="btn" id="createExcel">↓ دریافت فایل Excel</button><p class="muted" style="font-size:11px">گزینه اول، همه ۱۵ جدول اصلی را در شیت‌های جداگانه صادر می‌کند. می‌توانید فقط یک جدول یا گزارش‌های مدیریتی را هم انتخاب کنید.</p>')+
+ panel('خروجی اکسل','<div class="field"><label for="excelTable">انتخاب جدول برای خروجی</label><select id="excelTable" class="input"><option value="__all__">همه جداول</option><option value="profiles">کاربران (profiles)</option><option value="doctors">پزشکان (doctors)</option><option value="insurance_companies">شرکت‌های بیمه (insurance_companies)</option><option value="services">خدمات (services)</option><option value="patients">بیماران (patients)</option><option value="invoices">فاکتورها (invoices)</option><option value="treatments">درمان‌ها (treatments)</option><option value="payments">دریافت‌ها و پرداخت‌ها (payments)</option><option value="invoice_installments">اقساط (invoice_installments)</option><option value="appointments">نوبت‌ها (appointments)</option><option value="insurance_service_rates">تعرفه‌های بیمه (insurance_service_rates)</option><option value="clinic_expenses">هزینه‌های کلینیک (clinic_expenses)</option><option value="cash_transactions">پرداخت‌ها و دریافت‌ها (cash_transactions)</option><option value="audit_logs">سوابق فعالیت (audit_logs)</option><option value="__reports__">گزارش‌های مدیریتی (۱۴ برگه)</option></select></div><div class="formgrid"><div class="field"><label for="reportFrom">از تاریخ (اختیاری؛ فقط گزارش‌ها)</label><input id="reportFrom" type="date"></div><div class="field"><label for="reportTo">تا تاریخ (اختیاری؛ فقط گزارش‌ها)</label><input id="reportTo" type="date"></div></div><button class="btn" id="createExcel">↓ دریافت فایل Excel</button><p class="muted" style="font-size:11px">گزینه اول، همه ۱۵ جدول اصلی را در شیت‌های جداگانه صادر می‌کند. می‌توانید فقط یک جدول یا گزارش‌های مدیریتی را هم انتخاب کنید.</p>')+
  '<div id="backupStatus" class="notice">پشتیبان‌گیری و خروجی اکسل فقط برای مدیر کلینیک فعال است.</div>'+
  '<div class="notice">فایل پشتیبان شامل اطلاعات سامانه است؛ رمز عبور کاربران در آن قرار نمی‌گیرد. بازیابی، داده‌های دارای شناسه یکسان را جایگزین می‌کند و رکوردهای دیگر را حذف نمی‌کند.</div>';
  $('createBackup').onclick=async()=>{
@@ -1047,7 +1076,7 @@ async function backupPage(){
     backupStatus('خروجی اکسل با '+faNum(tables.length)+' شیت جدول آماده شد.','ok');
     return;
    }
-   const names=['patients','doctors','services','insurance_companies','treatments','invoices','payments','clinic_expenses','invoice_installments','appointments','patient_invoice_balances','insurance_claims','doctor_ledger','payment_allocations'];
+   const names=['patients','doctors','services','insurance_companies','treatments','invoices','payments','clinic_expenses','cash_transactions','invoice_installments','appointments','patient_invoice_balances','insurance_claims','doctor_ledger','payment_allocations'];
    const entries=await Promise.all(names.map(async n=>[n,await readAllRows(n)]));
    const d=Object.fromEntries(entries),from=$('reportFrom').value,to=$('reportTo').value;
    if(from&&to&&from>to)throw new Error('تاریخ شروع نباید بعد از تاریخ پایان باشد.');
