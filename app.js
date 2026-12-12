@@ -599,7 +599,7 @@ async function treatmentsPage(){
     const ambiguousCount=Number(impact.ambiguous_invoice_payment_count||0);
     let paymentAction='keep_credit';
     if(patientAmount>0||patientCount>0){
-     if(ambiguousCount>0){
+     if(ambiguousCount>0 && data.filter(x=>x.invoice_id===t.invoice_id).length>1){
       const keep=confirm('برای این درمان/فاکتور پرداخت بیمار ثبت شده است. بخشی از پرداخت به‌طور دقیق به این درمان تخصیص ندارد.\n\nمبلغ شناسایی‌شده: '+money(patientAmount)+'\n\nبا تأیید، درمان حذف و پرداخت‌ها به‌عنوان بستانکاری بیمار حفظ می‌شوند. حذف پرداخت مبهم مجاز نیست. ادامه می‌دهید؟');
       if(!keep)return;
      }else{
